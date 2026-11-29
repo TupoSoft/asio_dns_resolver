@@ -1,5 +1,6 @@
 #pragma once
 
+#include <boost/json/conversion.hpp>
 #include <cstdint>
 #include <string>
 
@@ -15,6 +16,8 @@ namespace tuposoft::asio::dns {
     };
 
     auto tie_soa_rdata(const soa_rdata &);
+
+    auto tag_invoke(boost::json::value_from_tag, boost::json::value &, const soa_rdata &) -> void;
 
     auto operator==(const soa_rdata &, const soa_rdata &) -> bool;
 }; // namespace tuposoft::asio::dns
