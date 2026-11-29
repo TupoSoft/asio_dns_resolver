@@ -7,6 +7,8 @@
 #include <tuple>
 #include <variant>
 
+namespace json = boost::json;
+
 namespace tuposoft::asio::dns {
     using rdata_value = std::variant<std::string, mx_rdata, soa_rdata, std::vector<std::uint8_t>>;
 
@@ -22,6 +24,8 @@ namespace tuposoft::asio::dns {
     auto parse_rdata(std::istream &input, qtype type, std::uint16_t cls, std::uint16_t rdlength) -> rdata_value;
 
     auto operator>>(std::istream &input, dns_answer &answer) -> std::istream &;
+
+    auto tag_invoke(json::value_from_tag, json::value &, const dns_answer &) -> void;
 
     inline auto tie_dns_answer(const dns_answer &answer) {
         return std::tie(answer.name, answer.type, answer.cls, answer.ttl, answer.rdlength, answer.rdata);

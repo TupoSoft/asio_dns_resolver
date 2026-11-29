@@ -11,22 +11,24 @@ namespace beast = boost::beast;
 namespace http = beast::http;
 namespace asio = boost::asio;
 namespace dns = tuposoft::asio::dns;
+namespace json = boost::json;
 
 namespace {
     using request_type = http::request<http::string_body>;
     using response_type = http::response<http::string_body>;
 
     constexpr auto SERVER = "TupoSoft ASIO DNS Resolver Example";
-    constexpr auto CONTENT_TYPE = "text/plain";
+    constexpr auto CONTENT_TYPE = "application/json";
 
-    auto text_response(const request_type &request, const http::status status, std::string body) -> response_type {
+    auto json_response(const request_type &request, const http::status status, const json::value &value)
+            -> response_type {
         auto response = response_type{status, request.version()};
         response.set(http::field::server, SERVER);
         response.set(http::field::content_type, CONTENT_TYPE);
         response.keep_alive(false);
 
         if (request.method() != http::verb::head) {
-            response.body() = std::move(body);
+            response.body() = json::serialize(value);
             response.prepare_payload();
         }
 
@@ -36,35 +38,30 @@ namespace {
     auto resolve_request(request_type request, std::shared_ptr<dns::resolver> resolver)
             -> asio::awaitable<response_type> {
         if (request.method() != http::verb::get) {
-            co_return text_response(request, http::status::method_not_allowed, "Use GET");
+            co_return json_response(request, http::status::method_not_allowed, {"message", "Use GET"});
         }
 
         auto const url = boost::urls::parse_origin_form(request.target());
 
         if (url->encoded_path() != "/resolve") {
-            co_return text_response(request, http::status::not_found, "Unknown path");
+            co_return json_response(request, http::status::not_found, {"message", "Unknown path"});
         }
 
         auto const params = url->params();
         if (params.count("name") != 1 || params.count("type") != 1) {
-            co_return text_response(request, http::status::bad_request, "Expected one name and one type");
+            co_return json_response(request, http::status::bad_request, {"message", "Expected one name and one type"});
         }
 
         auto domain = *params.find("name");
         auto type = *params.find("type");
 
         if (domain.value.empty() || type.value.empty()) {
-            co_return text_response(request, http::status::bad_request, "Name and type must be nonempty");
+            co_return json_response(request, http::status::bad_request, {"message", "Name and type must be nonempty"});
         }
 
         auto const answers = co_await resolver->query({.name = std::move(domain.value), .type = std::move(type.value)});
 
-        auto output = std::ostringstream{};
-        for (const auto &[name, qtype, cls, ttl, rdlength, rdata]: answers) {
-            output << std::format("{} type={} class={} ttl={}", name, std::to_underlying(qtype), cls, ttl) << '\n';
-        }
-
-        co_return text_response(request, http::status::ok, output.str());
+        co_return json_response(request, http::status::ok, json::value_from(answers));
     }
 
     auto handle_session(asio::ip::tcp::socket socket, const std::shared_ptr<dns::resolver> resolver)

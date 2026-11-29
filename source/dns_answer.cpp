@@ -20,8 +20,7 @@ namespace {
         return start + static_cast<std::streamoff>(length);
     }
 
-    auto read_bytes(std::istream &input, char *buffer, const std::streamsize length, const std::streampos end)
-            -> void {
+    auto read_bytes(std::istream &input, char *buffer, const std::streamsize length, const std::streampos end) -> void {
         require_dns_bytes(input, length, end);
         if (length != 0 && !input.read(buffer, length)) {
             throw std::runtime_error("Truncated DNS RDATA");
@@ -43,7 +42,7 @@ namespace {
 } // namespace
 
 auto tuposoft::asio::dns::parse_rdata(std::istream &input, const qtype type, const std::uint16_t cls,
-                                    const std::uint16_t rdlength) -> rdata_value {
+                                      const std::uint16_t rdlength) -> rdata_value {
     const auto end = rdata_end(input, rdlength);
     const auto decode = [&] -> rdata_value {
         if (cls == std::to_underlying(qclass::INET)) {
@@ -118,4 +117,14 @@ auto tuposoft::asio::dns::operator>>(std::istream &input, dns_answer &answer) ->
     answer = std::move(parsed);
 
     return input;
+}
+
+auto tuposoft::asio::dns::tag_invoke(json::value_from_tag /*unused*/, json::value &value, const dns_answer &answer)
+        -> void {
+    const auto &[name, type, cls, ttl, rdlength, rdata] = answer;
+
+    value = {
+            {"name", name},         {"type", std::to_underlying(type)}, {"cls", cls}, {"ttl", ttl},
+            {"rdlength", rdlength}, {"rdata", json::value_from(rdata)},
+    };
 }
