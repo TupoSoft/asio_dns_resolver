@@ -7,6 +7,8 @@
 #include <span>
 #include <utility>
 
+#include "dns_response.hpp"
+
 namespace tuposoft::asio::dns {
     namespace asio = boost::asio;
 
@@ -21,7 +23,9 @@ namespace tuposoft::asio::dns {
 
         virtual auto connect(asio::ip::udp::endpoint) -> asio::awaitable<void> = 0;
         virtual auto send(std::span<const std::byte>) -> asio::awaitable<void> = 0;
+        virtual auto query(dns_query, std::chrono::milliseconds) -> asio::awaitable<dns_response> = 0;
         virtual auto receive(std::span<std::byte>, std::chrono::milliseconds)
                 -> asio::awaitable<std::pair<boost::system::error_code, std::size_t>> = 0;
+        virtual auto receive_loop() -> asio::awaitable<void> = 0;
     };
 } // namespace tuposoft::asio::dns
