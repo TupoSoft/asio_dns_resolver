@@ -16,6 +16,8 @@ auto resolver::query(const query_params params) const -> asio::awaitable<std::ve
     co_return co_await exchange_with_retries(query);
 }
 
+auto resolver::close() const -> void { transport_->close(); }
+
 auto resolver::generate_id() -> decltype(generate_id()) {
     static std::random_device rand;
     static std::mt19937 gen(rand());
@@ -81,8 +83,8 @@ auto resolver::exchange_with_retries(const dns_query query) const -> asio::await
                     query, std::chrono::duration_cast<std::chrono::milliseconds>(timeout_seconds));
 
             co_return response.answers;
-        } catch (...) {
-            if (curr_retry_count == max_retry_count) {
+        } catch (const boost::system::system_error &error) {
+            if (error.code() != asio::error::timed_out || curr_retry_count == max_retry_count) {
                 throw;
             }
         }

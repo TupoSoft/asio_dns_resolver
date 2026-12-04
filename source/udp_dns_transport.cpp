@@ -90,9 +90,7 @@ namespace {
         ~udp_dns_transport() override { socket_->close(); }
 
         auto connect(const asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
-            if (closed_) {
-                throw boost::system::system_error{asio::error::operation_aborted};
-            }
+            throw_if_closed();
 
             auto const self = shared_from_this();
 
@@ -103,9 +101,7 @@ namespace {
 
         auto query(dns::dns_query query, const std::chrono::milliseconds timeout)
                 -> asio::awaitable<dns::dns_response> override {
-            if (closed_) {
-                throw boost::system::system_error{asio::error::operation_aborted};
-            }
+            throw_if_closed();
 
             auto const self = shared_from_this();
 
@@ -208,6 +204,12 @@ namespace {
         bool closed_{false};
         std::shared_ptr<dns::datagram_socket> socket_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
+
+        auto throw_if_closed() const -> void {
+            if (closed_) {
+                throw boost::system::system_error{asio::error::operation_aborted};
+            }
+        }
     };
 } // namespace
 
