@@ -15,18 +15,18 @@ using asio::experimental::awaitable_operators::operator||;
 namespace {
     class pending_dns_query {
         friend class udp_dns_transport;
+        friend class pending_registration;
+
+        dns::dns_query query;
+        channel reply_channel;
 
     public:
         pending_dns_query(const asio::any_io_executor &executor, dns::dns_query query) :
             query{std::move(query)}, reply_channel{executor, 1} {}
-
-    private:
-        dns::dns_query query;
-        channel reply_channel;
     };
 
     class pending_registration {
-        std::uint16_t query_id_;
+        const std::uint16_t query_id_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> &entries_;
 
     public:
@@ -36,8 +36,12 @@ namespace {
         auto operator=(const pending_registration &) -> pending_registration & = delete;
         auto operator=(pending_registration &&) -> pending_registration & = delete;
 
-        pending_registration(decltype(entries_) entries, const decltype(query_id_) query_id) :
-            query_id_(query_id), entries_(entries) {}
+        pending_registration(decltype(entries_) entries, const std::shared_ptr<pending_dns_query> &pending_dns_query) :
+            query_id_(pending_dns_query->query.header.id), entries_(entries) {
+            if (!entries.try_emplace(query_id_, pending_dns_query).second) {
+                throw std::runtime_error{std::format("DNS transaction ID {} is already in use!", query_id_)};
+            }
+        }
 
         ~pending_registration() { entries_.erase(query_id_); }
     };
@@ -94,14 +98,9 @@ namespace {
 
             const auto executor = co_await asio::this_coro::executor;
 
-            const auto query_id = query.header.id;
             const auto pending_query = std::make_shared<pending_dns_query>(executor, std::move(query));
 
-            if (const auto inserted = pending_queries_.try_emplace(query_id, pending_query).second; !inserted) {
-                throw std::runtime_error{std::format("DNS transaction ID {} is already in use!", query_id)};
-            }
-
-            const auto registration = pending_registration{pending_queries_, query_id};
+            const auto registration = pending_registration{pending_queries_, pending_query};
 
             co_await socket_->send(packet.data());
 
