@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "boost/asio/experimental/awaitable_operators.hpp"
+#include "boost/asio/experimental/channel.hpp"
 
 namespace asio = boost::asio;
 namespace dns = tuposoft::asio::dns;
@@ -46,7 +47,7 @@ namespace {
         ~pending_registration() { entries_.erase(query_id_); }
     };
 
-    class asio_datagram_socket final : public datagram_socket {
+    class asio_datagram_socket final : public dns::datagram_socket {
     public:
         explicit asio_datagram_socket(const asio::any_io_executor &executor) : socket_{executor} {}
 
@@ -78,9 +79,21 @@ namespace {
 
     class udp_dns_transport final : public dns::dns_transport, public std::enable_shared_from_this<udp_dns_transport> {
     public:
-        explicit udp_dns_transport(std::unique_ptr<datagram_socket> socket) : socket_{std::move(socket)} {}
+        explicit udp_dns_transport(std::unique_ptr<dns::datagram_socket> socket) : socket_{std::move(socket)} {}
+
+        udp_dns_transport(const udp_dns_transport &) = delete;
+        udp_dns_transport(udp_dns_transport &&) = delete;
+
+        auto operator=(const udp_dns_transport &) = delete;
+        auto operator=(udp_dns_transport &&) = delete;
+
+        ~udp_dns_transport() override { socket_->close(); }
 
         auto connect(const asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
+            if (closed_) {
+                throw boost::system::system_error{asio::error::operation_aborted};
+            }
+
             auto const self = shared_from_this();
 
             co_await socket_->connect(remote);
@@ -90,6 +103,10 @@ namespace {
 
         auto query(dns::dns_query query, const std::chrono::milliseconds timeout)
                 -> asio::awaitable<dns::dns_response> override {
+            if (closed_) {
+                throw boost::system::system_error{asio::error::operation_aborted};
+            }
+
             auto const self = shared_from_this();
 
             auto packet = asio::streambuf{};
@@ -127,8 +144,8 @@ namespace {
             co_return std::move(response);
         };
 
-        auto static receive_loop(std::shared_ptr<datagram_socket> socket, std::weak_ptr<udp_dns_transport> transport)
-                -> asio::awaitable<void> {
+        auto static receive_loop(std::shared_ptr<dns::datagram_socket> socket,
+                                 std::weak_ptr<udp_dns_transport> transport) -> asio::awaitable<void> {
             while (!transport.expired()) {
                 constexpr auto receive_buffer_size = 64 * 1024;
                 auto buffer = std::array<std::byte, receive_buffer_size>{};
@@ -136,12 +153,13 @@ namespace {
                 auto const [error_code, received] = co_await socket->receive(asio::buffer(buffer));
 
                 auto const self = transport.lock();
-                if (!self) {
+                if (!self || self->closed_) {
                     co_return;
                 }
 
                 if (error_code) {
-                    continue;
+                    self->close();
+                    co_return;
                 }
 
                 auto response = dns::dns_response{};
@@ -173,8 +191,22 @@ namespace {
             }
         }
 
+        auto close() -> void override {
+            if (std::exchange(closed_, true)) {
+                return;
+            }
+
+            socket_->close();
+
+            for (const auto &pending_query: pending_queries_ | std::views::values) {
+                pending_query->reply_channel.try_send(boost::system::error_code{asio::error::operation_aborted},
+                                                      dns::dns_response{});
+            }
+        };
+
     private:
-        std::shared_ptr<datagram_socket> socket_;
+        bool closed_{false};
+        std::shared_ptr<dns::datagram_socket> socket_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
     };
 } // namespace

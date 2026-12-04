@@ -41,10 +41,7 @@ namespace tuposoft::asio::dns {
 
     private:
         static constexpr auto timeout_seconds = std::chrono::seconds(3);
-        static constexpr auto input_buffer_size = 2048;
         static constexpr auto max_retry_count = 10;
-
-        static auto response_matches_query(const dns_response &response, const dns_query &query) -> bool;
 
         static auto generate_id() -> std::uint16_t;
 

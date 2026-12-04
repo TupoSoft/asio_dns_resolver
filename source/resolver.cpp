@@ -7,8 +7,6 @@ using namespace tuposoft::asio::dns;
 
 auto resolver::connect(const std::string server) const -> asio::awaitable<void> {
     constexpr auto DNS_PORT = 53;
-
-    const auto executor = co_await asio::this_coro::executor;
     co_await transport_->connect({asio::ip::address::from_string(server), DNS_PORT});
 }
 
@@ -16,10 +14,6 @@ auto resolver::query(const query_params params) const -> asio::awaitable<std::ve
     const auto &[name, type] = params;
     const auto query = create_query(params);
     co_return co_await exchange_with_retries(query);
-}
-
-auto resolver::response_matches_query(const dns_response &response, const dns_query &query) -> bool {
-    return response.header.id == query.header.id && response.question == query.question;
 }
 
 auto resolver::generate_id() -> decltype(generate_id()) {
@@ -116,5 +110,4 @@ auto resolver::reverse_qname(const std::string &name) -> std::string {
     return reversed_ip;
 }
 
-resolver::resolver(const asio::any_io_executor &executor) :
-    resolver(create_udp_dns_transport(executor)) {}
+resolver::resolver(const asio::any_io_executor &executor) : resolver(create_udp_dns_transport(executor)) {}
