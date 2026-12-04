@@ -1,46 +1,88 @@
 #include "udp_dns_transport.hpp"
+#include "datagram_socket.hpp"
 
 #include <ranges>
+#include <utility>
 
 #include "boost/asio/experimental/awaitable_operators.hpp"
 
-#include <utility>
+namespace asio = boost::asio;
+namespace dns = tuposoft::asio::dns;
 
-namespace tuposoft::asio::dns {
-    namespace asio = boost::asio;
+using channel = asio::experimental::channel<void(boost::system::error_code, dns::dns_response)>;
 
-    namespace {
-        class pending_registration {
-            std::uint16_t query_id_;
-            std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> &entries_;
+namespace {
+    class pending_dns_query {
+        friend class udp_dns_transport;
 
-        public:
-            pending_registration(const pending_registration &) = delete;
-            pending_registration(pending_registration &&) = delete;
-
-            auto operator=(const pending_registration &) -> pending_registration & = delete;
-            auto operator=(pending_registration &&) -> pending_registration & = delete;
-
-            pending_registration(decltype(entries_) entries, const decltype(query_id_) query_id) :
-                query_id_(query_id), entries_(entries) {}
-
-            ~pending_registration() { entries_.erase(query_id_); }
-        };
-    } // namespace
-
-    class udp_dns_transport final : public dns_transport {
     public:
-        explicit udp_dns_transport(const asio::any_io_executor &executor) : socket_(executor) {}
+        pending_dns_query(const asio::any_io_executor &executor, dns::dns_query query) :
+            query{std::move(query)}, reply_channel{executor, 1} {}
+
+    private:
+        dns::dns_query query;
+        channel reply_channel;
+    };
+
+    class pending_registration {
+        std::uint16_t query_id_;
+        std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> &entries_;
+
+    public:
+        pending_registration(const pending_registration &) = delete;
+        pending_registration(pending_registration &&) = delete;
+
+        auto operator=(const pending_registration &) -> pending_registration & = delete;
+        auto operator=(pending_registration &&) -> pending_registration & = delete;
+
+        pending_registration(decltype(entries_) entries, const decltype(query_id_) query_id) :
+            query_id_(query_id), entries_(entries) {}
+
+        ~pending_registration() { entries_.erase(query_id_); }
+    };
+
+    class asio_datagram_socket final : public datagram_socket {
+    public:
+        explicit asio_datagram_socket(const asio::any_io_executor &executor) : socket_{executor} {}
+
+        auto get_executor() -> asio::any_io_executor override { return socket_.get_executor(); };
+
+        auto connect(const asio::ip::udp::endpoint endpoint) -> asio::awaitable<void> override {
+            co_await socket_.async_connect(endpoint, asio::use_awaitable);
+        };
+
+        auto send(const asio::const_buffer buf) -> asio::awaitable<void> override {
+            co_await socket_.async_send(buf, asio::use_awaitable);
+        };
+
+        auto receive(const asio::mutable_buffer buf)
+                -> asio::awaitable<std::pair<boost::system::error_code, std::size_t>> override {
+            const auto [err, bytes] = co_await socket_.async_receive(buf, asio::as_tuple(asio::use_awaitable));
+            co_return std::pair{err, bytes};
+        };
+
+        auto close() noexcept -> void override {
+            auto ignored = boost::system::error_code{};
+            socket_.shutdown(asio::socket_base::shutdown_both, ignored); // NOLINT(*-unused-return-value)
+            socket_.close(ignored); // NOLINT(*-unused-return-value)
+        };
+
+    private:
+        asio::ip::udp::socket socket_;
+    };
+
+    class udp_dns_transport final : public dns::dns_transport {
+    public:
+        explicit udp_dns_transport(std::unique_ptr<datagram_socket> socket) : socket_{std::move(socket)} {}
 
         auto connect(const asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
-            co_await socket_.async_connect(remote, asio::use_awaitable);
+            co_await socket_->connect(remote);
+
+            asio::co_spawn(socket_->get_executor(), this->receive_loop(), asio::detached);
         }
 
-        auto send(std::span<const std::byte> bytes) -> asio::awaitable<void> override {
-            co_await socket_.async_send(asio::buffer(bytes), asio::use_awaitable);
-        }
-
-        auto query(dns_query query, const std::chrono::milliseconds timeout) -> asio::awaitable<dns_response> override {
+        auto query(dns::dns_query query, const std::chrono::milliseconds timeout)
+                -> asio::awaitable<dns::dns_response> override {
             using asio::experimental::awaitable_operators::operator||;
 
             auto packet = asio::streambuf{};
@@ -58,7 +100,7 @@ namespace tuposoft::asio::dns {
 
             const auto registration = pending_registration{pending_queries_, query_id};
 
-            co_await socket_.async_send(packet.data(), asio::use_awaitable);
+            co_await socket_->send(packet.data());
 
             auto timer = asio::steady_timer{executor, timeout};
 
@@ -82,44 +124,18 @@ namespace tuposoft::asio::dns {
             co_return std::move(response);
         };
 
-        auto receive(std::span<std::byte> buffer, const std::chrono::milliseconds timeout)
-                -> asio::awaitable<std::pair<boost::system::error_code, std::size_t>> override {
-            using asio::experimental::awaitable_operators::operator||;
-
-            asio::steady_timer timer{socket_.get_executor(), timeout};
-
-            auto recv = socket_.async_receive(asio::buffer(buffer), asio::as_tuple(asio::use_awaitable));
-            auto wait = timer.async_wait(asio::as_tuple(asio::use_awaitable));
-
-            auto result = co_await (std::move(recv) || std::move(wait));
-
-            if (result.index() == 1) {
-                co_return std::pair<boost::system::error_code, std::size_t>{
-                        asio::error::timed_out,
-                        std::size_t{0},
-                };
-            }
-
-            auto [error_code, buf_size] = std::get<0>(result);
-            timer.cancel();
-
-            co_return std::pair{error_code, buf_size};
-        }
-
         auto receive_loop() -> asio::awaitable<void> override {
             while (!stopped_) {
                 constexpr auto receive_buffer_size = 64 * 1024;
                 auto buffer = std::array<std::byte, receive_buffer_size>{};
-                auto error_code = boost::system::error_code{};
 
-                auto const received = co_await socket_.async_receive(
-                        asio::buffer(buffer), asio::redirect_error(asio::use_awaitable, error_code));
+                auto const [error_code, received] = co_await socket_->receive(asio::buffer(buffer));
 
                 if (error_code) {
                     continue;
                 }
 
-                auto response = dns_response{};
+                auto response = dns::dns_response{};
 
                 auto chars =
                         buffer | std::views::take(received) | std::views::transform([](const std::byte byte) -> auto {
@@ -150,11 +166,18 @@ namespace tuposoft::asio::dns {
 
     private:
         bool stopped_{false};
-        asio::ip::udp::socket socket_;
+        std::unique_ptr<datagram_socket> socket_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
     };
+} // namespace
 
+namespace tuposoft::asio::dns {
     auto create_udp_dns_transport(const asio::any_io_executor &executor) -> std::shared_ptr<dns_transport> {
-        return std::make_shared<udp_dns_transport>(executor);
+        auto socket = std::make_unique<asio_datagram_socket>(executor);
+        return std::make_shared<udp_dns_transport>(std::move(socket));
+    }
+
+    auto create_udp_dns_transport(std::unique_ptr<datagram_socket> socket) -> std::shared_ptr<dns_transport> {
+        return std::make_shared<udp_dns_transport>(std::move(socket));
     }
 } // namespace tuposoft::asio::dns
