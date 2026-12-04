@@ -10,6 +10,7 @@ namespace asio = boost::asio;
 namespace dns = tuposoft::asio::dns;
 
 using channel = asio::experimental::channel<void(boost::system::error_code, dns::dns_response)>;
+using asio::experimental::awaitable_operators::operator||;
 
 namespace {
     class pending_dns_query {
@@ -71,19 +72,21 @@ namespace {
         asio::ip::udp::socket socket_;
     };
 
-    class udp_dns_transport final : public dns::dns_transport {
+    class udp_dns_transport final : public dns::dns_transport, public std::enable_shared_from_this<udp_dns_transport> {
     public:
         explicit udp_dns_transport(std::unique_ptr<datagram_socket> socket) : socket_{std::move(socket)} {}
 
         auto connect(const asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
+            auto const self = shared_from_this();
+
             co_await socket_->connect(remote);
 
-            asio::co_spawn(socket_->get_executor(), this->receive_loop(), asio::detached);
+            asio::co_spawn(socket_->get_executor(), receive_loop(socket_, self), asio::detached);
         }
 
         auto query(dns::dns_query query, const std::chrono::milliseconds timeout)
                 -> asio::awaitable<dns::dns_response> override {
-            using asio::experimental::awaitable_operators::operator||;
+            auto const self = shared_from_this();
 
             auto packet = asio::streambuf{};
             auto out = std::ostream{&packet};
@@ -124,12 +127,18 @@ namespace {
             co_return std::move(response);
         };
 
-        auto receive_loop() -> asio::awaitable<void> override {
-            while (!stopped_) {
+        auto static receive_loop(std::shared_ptr<datagram_socket> socket, std::weak_ptr<udp_dns_transport> transport)
+                -> asio::awaitable<void> {
+            while (!transport.expired()) {
                 constexpr auto receive_buffer_size = 64 * 1024;
                 auto buffer = std::array<std::byte, receive_buffer_size>{};
 
-                auto const [error_code, received] = co_await socket_->receive(asio::buffer(buffer));
+                auto const [error_code, received] = co_await socket->receive(asio::buffer(buffer));
+
+                auto const self = transport.lock();
+                if (!self) {
+                    co_return;
+                }
 
                 if (error_code) {
                     continue;
@@ -150,11 +159,11 @@ namespace {
                     continue;
                 }
 
-                if (!pending_queries_.contains(response.header.id)) {
+                if (!self->pending_queries_.contains(response.header.id)) {
                     continue;
                 }
 
-                auto const pending_query = pending_queries_.at(response.header.id);
+                auto const pending_query = self->pending_queries_.at(response.header.id);
 
                 if (!response.header.qr || pending_query->query.question != response.question) {
                     continue;
@@ -162,11 +171,10 @@ namespace {
 
                 pending_query->reply_channel.try_send(boost::system::error_code{}, std::move(response));
             }
-        };
+        }
 
     private:
-        bool stopped_{false};
-        std::unique_ptr<datagram_socket> socket_;
+        std::shared_ptr<datagram_socket> socket_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
     };
 } // namespace
