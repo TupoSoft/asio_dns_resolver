@@ -5,30 +5,30 @@
 
 using namespace tuposoft::asio::dns;
 
-auto udp_dns_transport::connect(const std::string server) const -> asio::awaitable<void> {
+auto resolver::connect(const std::string server) const -> asio::awaitable<void> {
     constexpr auto DNS_PORT = 53;
 
     const auto executor = co_await asio::this_coro::executor;
     co_await transport_->connect({asio::ip::address::from_string(server), DNS_PORT});
 }
 
-auto udp_dns_transport::query(const query_params params) const -> asio::awaitable<std::vector<dns_answer>> {
+auto resolver::query(const query_params params) const -> asio::awaitable<std::vector<dns_answer>> {
     const auto &[name, type] = params;
     const auto query = create_query(params);
     co_return co_await exchange_with_retries(query);
 }
 
-auto udp_dns_transport::response_matches_query(const dns_response &response, const dns_query &query) -> bool {
+auto resolver::response_matches_query(const dns_response &response, const dns_query &query) -> bool {
     return response.header.id == query.header.id && response.question == query.question;
 }
 
-auto udp_dns_transport::generate_id() -> decltype(generate_id()) {
+auto resolver::generate_id() -> decltype(generate_id()) {
     static std::random_device rand;
     static std::mt19937 gen(rand());
     return std::uniform_int_distribution<std::uint16_t>(0, std::numeric_limits<std::uint16_t>::max())(gen);
 }
 
-constexpr auto udp_dns_transport::parse_query_type(const std::string_view value) -> std::optional<qtype> {
+constexpr auto resolver::parse_query_type(const std::string_view value) -> std::optional<qtype> {
     constexpr auto mapping = std::to_array<std::pair<std::string_view, qtype>>({
             {"A", qtype::A},
             {"AAAA", qtype::AAAA},
@@ -54,7 +54,7 @@ constexpr auto udp_dns_transport::parse_query_type(const std::string_view value)
     return std::nullopt;
 }
 
-auto udp_dns_transport::create_query(const query_params &params) const -> dns_query {
+auto resolver::create_query(const query_params &params) const -> dns_query {
     const auto &[name, type] = params;
 
     const auto parsed_type = parse_query_type(type);
@@ -78,7 +78,7 @@ auto udp_dns_transport::create_query(const query_params &params) const -> dns_qu
     };
 }
 
-auto udp_dns_transport::exchange_with_retries(const dns_query query) const -> asio::awaitable<std::vector<dns_answer>> {
+auto resolver::exchange_with_retries(const dns_query query) const -> asio::awaitable<std::vector<dns_answer>> {
     auto curr_retry_count = 0;
 
     while (curr_retry_count++ < max_retry_count) {
@@ -97,7 +97,7 @@ auto udp_dns_transport::exchange_with_retries(const dns_query query) const -> as
     throw std::runtime_error(fmt::format("Timeout while waiting for UDP response"));
 }
 
-auto udp_dns_transport::reverse_qname(const std::string &name) -> std::string {
+auto resolver::reverse_qname(const std::string &name) -> std::string {
     auto iss = std::istringstream{name};
     auto segment = std::string{};
     auto segments = std::vector<std::string>{};
@@ -116,5 +116,5 @@ auto udp_dns_transport::reverse_qname(const std::string &name) -> std::string {
     return reversed_ip;
 }
 
-udp_dns_transport::udp_dns_transport(const asio::any_io_executor &executor) :
-    udp_dns_transport(create_udp_dns_transport(executor)) {}
+resolver::resolver(const asio::any_io_executor &executor) :
+    resolver(create_udp_dns_transport(executor)) {}

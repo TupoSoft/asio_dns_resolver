@@ -35,7 +35,7 @@ namespace {
         return response;
     }
 
-    auto resolve_request(request_type request, std::shared_ptr<dns::udp_dns_transport> resolver)
+    auto resolve_request(request_type request, std::shared_ptr<dns::resolver> resolver)
             -> asio::awaitable<response_type> {
         if (request.method() != http::verb::get) {
             co_return json_response(request, http::status::method_not_allowed, {"message", "Use GET"});
@@ -64,7 +64,7 @@ namespace {
         co_return json_response(request, http::status::ok, json::value_from(answers));
     }
 
-    auto handle_session(asio::ip::tcp::socket socket, const std::shared_ptr<dns::udp_dns_transport> resolver)
+    auto handle_session(asio::ip::tcp::socket socket, const std::shared_ptr<dns::resolver> resolver)
             -> asio::awaitable<void> {
         try {
             auto buffer = beast::flat_buffer{};
@@ -82,7 +82,7 @@ namespace {
     }
 
     auto listener(asio::ip::tcp::acceptor acceptor) -> asio::awaitable<void> {
-        const auto resolver = std::make_shared<dns::udp_dns_transport>(acceptor.get_executor());
+        const auto resolver = std::make_shared<dns::resolver>(acceptor.get_executor());
         co_await resolver->connect("1.1.1.1");
 
         for (;;) {

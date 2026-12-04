@@ -21,12 +21,12 @@ namespace tuposoft::asio::dns {
         std::string type;
     };
 
-    class udp_dns_transport {
+    class resolver {
     public:
         using id_generator = std::function<std::uint16_t()>;
 
-        explicit udp_dns_transport(const asio::any_io_executor &executor);
-        explicit udp_dns_transport(std::shared_ptr<dns_transport> transport, id_generator generator = &udp_dns_transport::generate_id) :
+        explicit resolver(const asio::any_io_executor &executor);
+        explicit resolver(std::shared_ptr<dns_transport> transport, id_generator generator = &resolver::generate_id) :
             transport_(std::move(transport)), generate_id_(std::move(generator)) {}
 
         auto connect(std::string) const -> asio::awaitable<void>;
@@ -80,7 +80,7 @@ namespace tuposoft::asio::dns {
     };
 
     template<>
-    inline auto udp_dns_transport::create_query<qtype::PTR>(const std::string &name) {
+    inline auto resolver::create_query<qtype::PTR>(const std::string &name) {
         static constexpr auto REVERSE_LOOKUP_DOMAIN = "in-addr.arpa";
 
         const auto qname = reverse_qname(name) + REVERSE_LOOKUP_DOMAIN;
