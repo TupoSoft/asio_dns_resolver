@@ -106,9 +106,10 @@ namespace {
 
             auto timer = asio::steady_timer{executor, timeout};
 
-            auto const result =
-                    co_await (pending_query->reply_channel.async_receive(asio::as_tuple(asio::use_awaitable)) ||
-                              timer.async_wait(asio::as_tuple(asio::use_awaitable)));
+            auto recv = pending_query->reply_channel.async_receive(asio::as_tuple(asio::use_awaitable));
+            auto wait = timer.async_wait(asio::as_tuple(asio::use_awaitable));
+
+            auto result = co_await (std::move(recv) || std::move(wait));
 
             if (result.index() == 1) {
                 if (const auto [timer_error] = std::get<1>(result); timer_error) {
@@ -118,7 +119,7 @@ namespace {
                 throw boost::system::system_error{asio::error::timed_out};
             }
 
-            auto [error, response] = std::get<0>(result);
+            auto &[error, response] = std::get<0>(result);
             if (error) {
                 throw boost::system::system_error{error};
             }
