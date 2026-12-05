@@ -62,7 +62,7 @@ namespace {
         }
 
         auto receive(asio::mutable_buffer /*unused*/)
-                -> asio::awaitable<std::pair<boost::system::error_code, unsigned long>> override {
+                -> asio::awaitable<std::pair<boost::system::error_code, std::size_t>> override {
             state_.receive_started = true;
 
             timer_.expires_at(asio::steady_timer::time_point::max());
