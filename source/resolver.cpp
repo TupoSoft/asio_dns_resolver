@@ -16,9 +16,7 @@ auto resolver::query(const query_params params) const -> asio::awaitable<std::ve
     co_return co_await exchange_with_retries(query);
 }
 
-auto resolver::response_matches_query(const dns_response &response, const dns_query &query) -> bool {
-    return response.header.id == query.header.id && response.question == query.question;
-}
+auto resolver::close() const -> void { transport_->close(); }
 
 auto resolver::generate_id() -> decltype(generate_id()) {
     static std::random_device rand;
@@ -76,44 +74,20 @@ auto resolver::create_query(const query_params &params) const -> dns_query {
     };
 }
 
-auto resolver::exchange_with_retries(dns_query query) const -> asio::awaitable<std::vector<dns_answer>> {
-    auto buf = asio::streambuf{};
-    auto out = std::ostream{&buf};
-    out << query;
-
-    auto outgoing = std::vector<std::byte>(buf.size());
-    asio::buffer_copy(asio::buffer(outgoing), buf.data());
-
-    auto input = std::array<std::byte, input_buffer_size>{};
+auto resolver::exchange_with_retries(const dns_query query) const -> asio::awaitable<std::vector<dns_answer>> {
     auto curr_retry_count = 0;
+
     while (curr_retry_count++ < max_retry_count) {
-        co_await transport_->send(outgoing);
+        try {
+            const auto response = co_await transport_->query(
+                    query, std::chrono::duration_cast<std::chrono::milliseconds>(timeout_seconds));
 
-        auto [error_code, received] = co_await transport_->receive(
-                input, std::chrono::duration_cast<std::chrono::milliseconds>(timeout_seconds));
-
-        if (error_code == asio::error::timed_out) {
-            continue;
+            co_return response.answers;
+        } catch (const boost::system::system_error &error) {
+            if (error.code() != asio::error::timed_out || curr_retry_count == max_retry_count) {
+                throw;
+            }
         }
-
-        if (error_code) {
-            throw std::runtime_error(fmt::format("UDP receive failed: {}", error_code.message()));
-        }
-
-        auto response = dns_response{};
-
-        auto chars = input | std::views::take(received) | std::views::transform([](const std::byte byte) -> auto {
-                         return static_cast<char>(std::to_integer<unsigned char>(byte));
-                     });
-
-        auto instream = std::istringstream{std::string{chars.begin(), chars.end()}, std::ios::binary};
-        instream >> response;
-
-        if (!response_matches_query(response, query)) {
-            throw std::runtime_error("Query-Response Mismatch. See RFC5452 #9.1");
-        }
-
-        co_return response.answers;
     }
 
     throw std::runtime_error(fmt::format("Timeout while waiting for UDP response"));
