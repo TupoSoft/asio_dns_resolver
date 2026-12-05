@@ -3,9 +3,6 @@
 #include <boost/asio.hpp>
 
 #include <chrono>
-#include <cstddef>
-#include <span>
-#include <utility>
 
 #include "dns_response.hpp"
 

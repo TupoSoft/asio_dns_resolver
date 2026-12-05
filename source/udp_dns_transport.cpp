@@ -107,7 +107,12 @@ namespace {
 
             auto packet = asio::streambuf{};
             auto out = std::ostream{&packet};
-            out << query;
+
+            try {
+                out << query;
+            } catch (...) {
+                throw std::runtime_error{std::format("Invalid query")};
+            }
 
             const auto executor = co_await asio::this_coro::executor;
 
