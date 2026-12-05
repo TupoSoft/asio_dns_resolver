@@ -33,6 +33,8 @@ namespace tuposoft::asio::dns {
 
         auto query(query_params) const -> asio::awaitable<std::vector<dns_answer>>;
 
+        auto close() const -> void;
+
         template<qtype T>
         auto query(const std::string domain) -> asio::awaitable<std::vector<dns_answer>> {
             const auto query = create_query<T>(domain);
@@ -41,10 +43,7 @@ namespace tuposoft::asio::dns {
 
     private:
         static constexpr auto timeout_seconds = std::chrono::seconds(3);
-        static constexpr auto input_buffer_size = 2048;
         static constexpr auto max_retry_count = 10;
-
-        static auto response_matches_query(const dns_response &response, const dns_query &query) -> bool;
 
         static auto generate_id() -> std::uint16_t;
 
