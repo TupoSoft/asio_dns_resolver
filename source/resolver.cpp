@@ -16,7 +16,7 @@ auto resolver::query(const query_params params) const -> asio::awaitable<std::ve
     co_return co_await exchange_with_retries(query);
 }
 
-auto resolver::close() const -> void { transport_->close(); }
+auto resolver::close() const -> asio::awaitable<void> { co_await transport_->close(); }
 
 auto resolver::generate_id() -> decltype(generate_id()) {
     static std::random_device rand;
