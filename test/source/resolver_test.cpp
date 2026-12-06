@@ -16,7 +16,7 @@ namespace {
                     (override));
         MOCK_METHOD(asio::awaitable<dns::dns_response>, query, // NOLINT(*-use-trailing-return-type)
                     (dns::dns_query, std::chrono::milliseconds), (override));
-        MOCK_METHOD(void, close, (), (override));
+        MOCK_METHOD(asio::awaitable<void>, close, (), (override)); // NOLINT(*-use-trailing-return-type)
     };
 
     class resolver_test : public testing::Test {

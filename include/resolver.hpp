@@ -33,7 +33,7 @@ namespace tuposoft::asio::dns {
 
         auto query(query_params) const -> asio::awaitable<std::vector<dns_answer>>;
 
-        auto close() const -> void;
+        auto close() const -> asio::awaitable<void>;
 
         template<qtype T>
         auto query(const std::string domain) -> asio::awaitable<std::vector<dns_answer>> {

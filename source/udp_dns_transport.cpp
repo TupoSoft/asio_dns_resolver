@@ -15,15 +15,16 @@ using asio::experimental::awaitable_operators::operator||;
 
 namespace {
     class pending_dns_query {
-        friend class udp_dns_transport;
-        friend class pending_registration;
-
         dns::dns_query query;
         channel reply_channel;
 
     public:
         pending_dns_query(const asio::any_io_executor &executor, dns::dns_query query) :
             query{std::move(query)}, reply_channel{executor, 1} {}
+
+        auto get_query() -> dns::dns_query & { return query; }
+
+        auto get_reply_channel() -> channel & { return reply_channel; }
     };
 
     class pending_registration {
@@ -38,7 +39,7 @@ namespace {
         auto operator=(pending_registration &&) -> pending_registration & = delete;
 
         pending_registration(decltype(entries_) entries, const std::shared_ptr<pending_dns_query> &pending_dns_query) :
-            query_id_(pending_dns_query->query.header.id), entries_(entries) {
+            query_id_(pending_dns_query->get_query().header.id), entries_(entries) {
             if (!entries.try_emplace(query_id_, pending_dns_query).second) {
                 throw std::runtime_error{std::format("DNS transaction ID {} is already in use!", query_id_)};
             }
@@ -79,7 +80,8 @@ namespace {
 
     class udp_dns_transport final : public dns::dns_transport, public std::enable_shared_from_this<udp_dns_transport> {
     public:
-        explicit udp_dns_transport(std::unique_ptr<dns::datagram_socket> socket) : socket_{std::move(socket)} {}
+        explicit udp_dns_transport(std::unique_ptr<dns::datagram_socket> socket) :
+            socket_{std::move(socket)}, strand_{asio::make_strand(socket_->get_executor())} {}
 
         udp_dns_transport(const udp_dns_transport &) = delete;
         udp_dns_transport(udp_dns_transport &&) = delete;
@@ -89,63 +91,35 @@ namespace {
 
         ~udp_dns_transport() override { socket_->close(); }
 
-        auto connect(const asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
-            throw_if_closed();
-
-            auto const self = shared_from_this();
-
-            co_await socket_->connect(remote);
-
-            asio::co_spawn(socket_->get_executor(), receive_loop(socket_, self), asio::detached);
+        auto connect(asio::ip::udp::endpoint remote) -> asio::awaitable<void> override {
+            return asio::co_spawn(strand_, connect_on_strand(shared_from_this(), std::move(remote)),
+                                  asio::use_awaitable);
         }
 
         auto query(dns::dns_query query, const std::chrono::milliseconds timeout)
                 -> asio::awaitable<dns::dns_response> override {
-            throw_if_closed();
-
-            auto const self = shared_from_this();
-
-            auto packet = asio::streambuf{};
-            auto out = std::ostream{&packet};
-
-            try {
-                out << query;
-            } catch (...) {
-                throw std::runtime_error{std::format("Invalid query")};
-            }
-
-            const auto executor = co_await asio::this_coro::executor;
-
-            const auto pending_query = std::make_shared<pending_dns_query>(executor, std::move(query));
-
-            const auto registration = pending_registration{pending_queries_, pending_query};
-
-            co_await socket_->send(packet.data());
-
-            auto timer = asio::steady_timer{executor, timeout};
-
-            auto recv = pending_query->reply_channel.async_receive(asio::as_tuple(asio::use_awaitable));
-            auto wait = timer.async_wait(asio::as_tuple(asio::use_awaitable));
-
-            auto result = co_await (std::move(recv) || std::move(wait));
-
-            if (result.index() == 1) {
-                if (const auto [timer_error] = std::get<1>(result); timer_error) {
-                    throw boost::system::system_error{timer_error};
-                }
-
-                throw boost::system::system_error{asio::error::timed_out};
-            }
-
-            auto &[error, response] = std::get<0>(result);
-            if (error) {
-                throw boost::system::system_error{error};
-            }
-
-            co_return std::move(response);
+            return asio::co_spawn(strand_, query_on_strand(shared_from_this(), std::move(query), timeout),
+                                  asio::use_awaitable);
         };
 
-        auto static receive_loop(std::shared_ptr<dns::datagram_socket> socket,
+        auto close() -> asio::awaitable<void> override {
+            const auto self = shared_from_this();
+            return asio::co_spawn(strand_, self->close_on_strand(), asio::use_awaitable);
+        };
+
+    private:
+        bool closed_{false};
+        std::shared_ptr<dns::datagram_socket> socket_;
+        std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
+        asio::strand<asio::any_io_executor> strand_;
+
+        auto throw_if_closed() const -> void {
+            if (closed_) {
+                throw boost::system::system_error{asio::error::operation_aborted};
+            }
+        }
+
+        static auto receive_loop(std::shared_ptr<dns::datagram_socket> socket,
                                  std::weak_ptr<udp_dns_transport> transport) -> asio::awaitable<void> {
             while (!transport.expired()) {
                 constexpr auto receive_buffer_size = 64 * 1024;
@@ -159,7 +133,7 @@ namespace {
                 }
 
                 if (error_code) {
-                    self->close();
+                    co_await self->close();
                     co_return;
                 }
 
@@ -184,35 +158,77 @@ namespace {
 
                 auto const pending_query = self->pending_queries_.at(response.header.id);
 
-                if (!response.header.qr || pending_query->query.question != response.question) {
+                if (!response.header.qr || pending_query->get_query().question != response.question) {
                     continue;
                 }
 
-                pending_query->reply_channel.try_send(boost::system::error_code{}, std::move(response));
+                pending_query->get_reply_channel().try_send(boost::system::error_code{}, std::move(response));
             }
         }
 
-        auto close() -> void override {
+        auto query_on_strand(std::shared_ptr<udp_dns_transport> self, dns::dns_query query,
+                             const std::chrono::milliseconds timeout) const -> asio::awaitable<dns::dns_response> {
+            throw_if_closed();
+
+            auto packet = asio::streambuf{};
+            auto out = std::ostream{&packet};
+
+            try {
+                out << query;
+            } catch (...) {
+                throw std::runtime_error{std::format("Invalid query")};
+            }
+
+            const auto executor = co_await asio::this_coro::executor;
+
+            const auto pending_query = std::make_shared<pending_dns_query>(executor, std::move(query));
+
+            const auto registration = pending_registration{self->pending_queries_, pending_query};
+
+            co_await socket_->send(packet.data());
+
+            auto timer = asio::steady_timer{executor, timeout};
+
+            auto recv = pending_query->get_reply_channel().async_receive(asio::as_tuple(asio::use_awaitable));
+            auto wait = timer.async_wait(asio::as_tuple(asio::use_awaitable));
+
+            auto result = co_await (std::move(recv) || std::move(wait));
+
+            if (result.index() == 1) {
+                if (const auto [timer_error] = std::get<1>(result); timer_error) {
+                    throw boost::system::system_error{timer_error};
+                }
+
+                throw boost::system::system_error{asio::error::timed_out};
+            }
+
+            auto &[error, response] = std::get<0>(result);
+            if (error) {
+                throw boost::system::system_error{error};
+            }
+
+            co_return std::move(response);
+        }
+
+        auto connect_on_strand(const std::shared_ptr<udp_dns_transport> self,
+                               const asio::ip::udp::endpoint remote) const -> asio::awaitable<void> {
+            throw_if_closed();
+
+            co_await socket_->connect(remote);
+
+            asio::co_spawn(strand_, receive_loop(socket_, self), asio::detached);
+        }
+
+        auto close_on_strand() -> asio::awaitable<void> {
             if (std::exchange(closed_, true)) {
-                return;
+                co_return;
             }
 
             socket_->close();
 
             for (const auto &pending_query: pending_queries_ | std::views::values) {
-                pending_query->reply_channel.try_send(boost::system::error_code{asio::error::operation_aborted},
-                                                      dns::dns_response{});
-            }
-        };
-
-    private:
-        bool closed_{false};
-        std::shared_ptr<dns::datagram_socket> socket_;
-        std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> pending_queries_;
-
-        auto throw_if_closed() const -> void {
-            if (closed_) {
-                throw boost::system::system_error{asio::error::operation_aborted};
+                pending_query->get_reply_channel().try_send(boost::system::error_code{asio::error::operation_aborted},
+                                                            dns::dns_response{});
             }
         }
     };
