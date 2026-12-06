@@ -40,6 +40,7 @@ namespace {
 
         pending_registration(decltype(entries_) entries, const std::shared_ptr<pending_dns_query> &pending_dns_query) :
             query_id_(pending_dns_query->get_query().header.id), entries_(entries) {
+
             if (!entries.try_emplace(query_id_, pending_dns_query).second) {
                 throw std::runtime_error{std::format("DNS transaction ID {} is already in use!", query_id_)};
             }
