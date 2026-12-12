@@ -6,6 +6,8 @@
 
 #include "boost/asio/experimental/awaitable_operators.hpp"
 #include "boost/asio/experimental/channel.hpp"
+#include "boost/random/random_device.hpp"
+#include "boost/random/uniform_int_distribution.hpp"
 
 namespace asio = boost::asio;
 namespace dns = tuposoft::asio::dns;
@@ -14,6 +16,13 @@ using channel = asio::experimental::channel<void(boost::system::error_code, dns:
 using asio::experimental::awaitable_operators::operator||;
 
 namespace {
+    auto generate_query_id() -> std::uint16_t {
+        thread_local auto generator = boost::random::random_device{};
+        const auto distribution =
+                boost::random::uniform_int_distribution<std::uint16_t>{0, std::numeric_limits<std::uint16_t>::max()};
+        return distribution(generator);
+    }
+
     class pending_dns_query {
         dns::dns_query query;
         channel reply_channel;
@@ -28,7 +37,7 @@ namespace {
     };
 
     class pending_registration {
-        const std::uint16_t query_id_;
+        std::uint16_t query_id_;
         std::unordered_map<std::uint16_t, std::shared_ptr<pending_dns_query>> &entries_;
 
     public:
@@ -38,12 +47,24 @@ namespace {
         auto operator=(const pending_registration &) -> pending_registration & = delete;
         auto operator=(pending_registration &&) -> pending_registration & = delete;
 
-        pending_registration(decltype(entries_) entries, const std::shared_ptr<pending_dns_query> &pending_dns_query) :
-            query_id_(pending_dns_query->get_query().header.id), entries_(entries) {
+        pending_registration(decltype(entries_) entries, const std::shared_ptr<pending_dns_query> &pending_dns_query,
+                             const std::function<std::uint16_t()> &generate_id = &generate_query_id) :
+            query_id_(generate_id()), entries_(entries) {
 
-            if (!entries.try_emplace(query_id_, pending_dns_query).second) {
-                throw std::runtime_error{std::format("DNS transaction ID {} is already in use!", query_id_)};
+            auto inserted = entries.try_emplace(query_id_, pending_dns_query).second;
+
+            while (!inserted && entries_.size() < std::numeric_limits<std::uint16_t>::max() + 1) {
+                ++query_id_;
+
+                inserted = entries.try_emplace(query_id_, pending_dns_query).second;
             }
+
+            if (!inserted) {
+                throw std::runtime_error{"Query registration failed: all IDs are taken"};
+            }
+
+            auto &[header, question] = pending_dns_query->get_query();
+            header.id = query_id_;
         }
 
         ~pending_registration() { entries_.erase(query_id_); }
@@ -171,20 +192,20 @@ namespace {
                              const std::chrono::milliseconds timeout) const -> asio::awaitable<dns::dns_response> {
             throw_if_closed();
 
-            auto packet = asio::streambuf{};
-            auto out = std::ostream{&packet};
-
-            try {
-                out << query;
-            } catch (...) {
-                throw std::runtime_error{std::format("Invalid query")};
-            }
-
             const auto executor = co_await asio::this_coro::executor;
 
             const auto pending_query = std::make_shared<pending_dns_query>(executor, std::move(query));
 
             const auto registration = pending_registration{self->pending_queries_, pending_query};
+
+            auto packet = asio::streambuf{};
+            auto out = std::ostream{&packet};
+
+            try {
+                out << pending_query->get_query();
+            } catch (...) {
+                throw std::runtime_error{std::format("Invalid query")};
+            }
 
             co_await socket_->send(packet.data());
 

@@ -20,7 +20,7 @@ CPMAddPackage(
         OPTIONS "FMT_INSTALL ON"
 )
 
-set(BOOST_INCLUDE_LIBRARIES "asio;json")
+set(BOOST_INCLUDE_LIBRARIES "asio;json;random")
 set(BOOST_SKIP_INSTALL_RULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 CPMAddPackage(
@@ -29,7 +29,7 @@ CPMAddPackage(
         URL https://github.com/boostorg/boost/releases/download/boost-1.85.0/boost-1.85.0-cmake.tar.xz
 )
 
-set(LIBRARIES "fmt::fmt" "boost_asio" "boost_json")
+set(LIBRARIES "fmt::fmt" "boost_asio" "boost_json" "boost_random")
 if (WIN32)
     add_definitions(-D_WIN32_WINNT=0x0A00)
     list(APPEND LIBRARIES "ws2_32" "wsock32")
