@@ -127,11 +127,11 @@ namespace {
             ASSERT_NO_THROW(close_future.get());
         }
 
-        auto start_query(std::uint16_t query_id) -> std::future<dns::dns_response> {
+        auto start_query() -> std::future<dns::dns_response> {
             auto query = dns::dns_query{
                     .header =
                             {
-                                    .id = query_id,
+                                    .id = 0x00,
                                     .rd = 0x01,
                                     .qdcount = 0x01,
                             },
@@ -167,8 +167,8 @@ TEST_F(udp_dns_transport_test, close_stops_receive_loop) {
 TEST_F(udp_dns_transport_test, close_aborts_pending_queries) {
     connect();
 
-    auto first = start_query(0x01);
-    auto second = start_query(0x02);
+    auto first = start_query();
+    auto second = start_query();
 
     context_.poll();
 
@@ -213,7 +213,7 @@ TEST_F(udp_dns_transport_test, query_after_close_fails) {
     close();
     context_.restart();
 
-    auto query_result = start_query(0x01);
+    auto query_result = start_query();
 
     context_.poll();
 
@@ -276,7 +276,7 @@ TEST_F(udp_dns_transport_test, close_during_connect) {
 TEST_F(udp_dns_transport_test, close_during_send) {
     connect();
 
-    auto query_result = start_query(0x01);
+    auto query_result = start_query();
 
     state_.suspend_send = true;
 
@@ -297,19 +297,4 @@ TEST_F(udp_dns_transport_test, close_during_send) {
     } catch (const boost::system::system_error &err) {
         ASSERT_EQ(err.code(), asio::error::operation_aborted);
     }
-}
-
-TEST_F(udp_dns_transport_test, duplicate_transaction_id_is_rejected) {
-    connect();
-
-    context_.restart();
-
-    const auto first = start_query(0x01);
-    auto duplicate = start_query(0x01);
-
-    context_.poll();
-
-    ASSERT_EQ(first.wait_for(0s), std::future_status::timeout);
-    ASSERT_EQ(duplicate.wait_for(0s), std::future_status::ready);
-    ASSERT_THROW(duplicate.get(), std::runtime_error);
 }

@@ -18,12 +18,6 @@ auto resolver::query(const query_params params) const -> asio::awaitable<std::ve
 
 auto resolver::close() const -> asio::awaitable<void> { co_await transport_->close(); }
 
-auto resolver::generate_id() -> decltype(generate_id()) {
-    static std::random_device rand;
-    static std::mt19937 gen(rand());
-    return std::uniform_int_distribution<std::uint16_t>(0, std::numeric_limits<std::uint16_t>::max())(gen);
-}
-
 constexpr auto resolver::parse_query_type(const std::string_view value) -> std::optional<qtype> {
     constexpr auto mapping = std::to_array<std::pair<std::string_view, qtype>>({
             {"A", qtype::A},
@@ -50,7 +44,7 @@ constexpr auto resolver::parse_query_type(const std::string_view value) -> std::
     return std::nullopt;
 }
 
-auto resolver::create_query(const query_params &params) const -> dns_query {
+auto resolver::create_query(const query_params &params) -> dns_query {
     const auto &[name, type] = params;
 
     const auto parsed_type = parse_query_type(type);
@@ -61,7 +55,7 @@ auto resolver::create_query(const query_params &params) const -> dns_query {
     return {
             .header =
                     {
-                            .id = generate_id_(),
+                            .id = 0x00,
                             .rd = 0x01,
                             .qdcount = 0x01,
                     },
