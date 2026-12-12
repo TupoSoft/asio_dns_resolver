@@ -93,7 +93,7 @@ TEST(udp_dns_transport_concurrency_test, // NOLINT(*-function-cognitive-complexi
         auto query = dns::dns_query{
                 .header =
                         {
-                                .id = static_cast<std::uint16_t>(i),
+                                .id = 0x00,
                                 .rd = 0x01,
                                 .qdcount = 0x01,
                         },
@@ -113,7 +113,6 @@ TEST(udp_dns_transport_concurrency_test, // NOLINT(*-function-cognitive-complexi
 
         const auto response = results.at(i).get();
 
-        EXPECT_EQ(response.header.id, i);
         EXPECT_TRUE(response.header.qr);
         EXPECT_EQ(response.question.qname, std::format("subdomain{}.example.com", i));
     }

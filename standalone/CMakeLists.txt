@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION ${CMAKE_MINIMUM_REQUIRED_VERSION})
 
 project(${STANDALONE_PROJECT_NAME} VERSION ${PROJECT_VERSION})
 
-set(BOOST_INCLUDE_LIBRARIES "beast;url;json")
+set(BOOST_INCLUDE_LIBRARIES "beast;url;json;random")
 set(BOOST_SKIP_INSTALL_RULES OFF)
 CPMAddPackage(
         NAME Boost

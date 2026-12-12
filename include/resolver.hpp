@@ -26,8 +26,7 @@ namespace tuposoft::asio::dns {
         using id_generator = std::function<std::uint16_t()>;
 
         explicit resolver(const asio::any_io_executor &executor);
-        explicit resolver(std::shared_ptr<dns_transport> transport, id_generator generator = &resolver::generate_id) :
-            transport_(std::move(transport)), generate_id_(std::move(generator)) {}
+        explicit resolver(std::shared_ptr<dns_transport> transport) : transport_(std::move(transport)) {}
 
         auto connect(std::string) const -> asio::awaitable<void>;
 
@@ -45,18 +44,16 @@ namespace tuposoft::asio::dns {
         static constexpr auto timeout_seconds = std::chrono::seconds(3);
         static constexpr auto max_retry_count = 10;
 
-        static auto generate_id() -> std::uint16_t;
-
         static constexpr auto parse_query_type(std::string_view) -> std::optional<qtype>;
 
-        [[nodiscard]] auto create_query(const query_params &) const -> dns_query;
+        [[nodiscard]] static auto create_query(const query_params &) -> dns_query;
 
         template<qtype T>
         auto create_query(const std::string &name) {
             return dns_query{
                     .header =
                             {
-                                    .id = generate_id_(),
+                                    .id = 0x00,
                                     .rd = 0x01,
                                     .qdcount = 0x01,
                             },
@@ -74,8 +71,6 @@ namespace tuposoft::asio::dns {
         static auto reverse_qname(const std::string &name) -> std::string;
 
         std::shared_ptr<dns_transport> transport_;
-
-        id_generator generate_id_;
     };
 
     template<>
@@ -87,7 +82,7 @@ namespace tuposoft::asio::dns {
         return dns_query{
                 .header =
                         {
-                                .id = generate_id_(),
+                                .id = 0x00,
                                 .rd = 0x01,
                                 .qdcount = 0x01,
                         },
