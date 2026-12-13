@@ -225,6 +225,11 @@ namespace {
             }
 
             auto &[error, response] = std::get<0>(result);
+
+            if (error == asio::experimental::error::channel_cancelled) {
+                throw boost::system::system_error{asio::error::operation_aborted};
+            }
+
             if (error) {
                 throw boost::system::system_error{error};
             }

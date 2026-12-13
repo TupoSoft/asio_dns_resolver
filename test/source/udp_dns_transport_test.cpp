@@ -127,7 +127,7 @@ namespace {
             ASSERT_NO_THROW(close_future.get());
         }
 
-        auto start_query() -> std::future<dns::dns_response> {
+        auto start_query(const asio::cancellation_slot slot = {}) -> std::future<dns::dns_response> {
             auto query = dns::dns_query{
                     .header =
                             {
@@ -143,7 +143,41 @@ namespace {
                             },
             };
 
-            return asio::co_spawn(context_.get_executor(), transport_->query(std::move(query), 5s), asio::use_future);
+            return asio::co_spawn(context_.get_executor(), transport_->query(std::move(query), 5s),
+                                  asio::bind_cancellation_slot(slot, asio::use_future));
+        }
+
+        auto expect_only_first_query_aborted() -> void { // NOLINT(*-function-cognitive-complexity)
+            connect();
+
+            auto signal = asio::cancellation_signal{};
+
+            auto first = start_query(signal.slot());
+            auto const second = start_query();
+
+            context_.poll();
+
+            ASSERT_EQ(first.wait_for(0s), std::future_status::timeout);
+            ASSERT_EQ(second.wait_for(0s), std::future_status::timeout);
+            ASSERT_TRUE(state_.send_started);
+
+            signal.emit(asio::cancellation_type::terminal);
+            context_.poll();
+
+            ASSERT_EQ(first.wait_for(0s), std::future_status::ready);
+            ASSERT_EQ(second.wait_for(0s), std::future_status::timeout);
+
+            try {
+                first.get();
+                FAIL() << "Expected the first query to be aborted";
+            } catch (const boost::system::system_error &err) {
+                ASSERT_EQ(err.code(), asio::error::operation_aborted);
+            }
+
+            EXPECT_EQ(state_.close_calls, 0);
+            EXPECT_FALSE(state_.receive_completed);
+
+            close();
         }
     };
 } // namespace
@@ -297,4 +331,13 @@ TEST_F(udp_dns_transport_test, close_during_send) {
     } catch (const boost::system::system_error &err) {
         ASSERT_EQ(err.code(), asio::error::operation_aborted);
     }
+}
+
+TEST_F(udp_dns_transport_test, cancel_pending_query) { // NOLINT(*-function-cognitive-complexity)
+    expect_only_first_query_aborted();
+}
+
+TEST_F(udp_dns_transport_test, cancel_during_send) { // NOLINT(*-function-cognitive-complexity)
+    state_.suspend_send = true;
+    expect_only_first_query_aborted();
 }
