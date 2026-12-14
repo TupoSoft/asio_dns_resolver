@@ -2,7 +2,7 @@
 
 #include "common.hpp"
 
-#include <cstdint>
+#include <boost/json.hpp>
 #include <iostream>
 
 namespace tuposoft::asio::dns {
@@ -35,7 +35,9 @@ namespace tuposoft::asio::dns {
 
     auto operator<<(std::ostream &output, const dns_header &header) -> decltype(output);
 
-    enum flag_positions : unsigned char {
+    auto tag_invoke(boost::json::value_from_tag, boost::json::value &, const dns_header &) -> void;
+
+    enum class flag_positions : std::uint8_t {
         RD_POSITION = 8U,
         TC_POSITION = 9U,
         AA_POSITION = 10U,

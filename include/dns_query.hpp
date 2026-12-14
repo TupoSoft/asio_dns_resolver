@@ -1,8 +1,10 @@
 #pragma once
 
-#include "common.hpp"
+#include "boost/json.hpp"
 #include "dns_header.hpp"
 #include "dns_question.hpp"
+
+namespace json = boost::json;
 
 namespace tuposoft::asio::dns {
     struct dns_query {
@@ -17,4 +19,6 @@ namespace tuposoft::asio::dns {
     auto operator<<(std::ostream &output, const dns_query &request) -> decltype(output);
 
     auto operator>>(std::istream &input, dns_query &request) -> decltype(input);
-} // namespace tuposoft
+
+    auto tag_invoke(json::value_from_tag, json::value &, const dns_query &) -> void;
+} // namespace tuposoft::asio::dns

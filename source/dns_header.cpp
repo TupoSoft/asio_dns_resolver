@@ -2,19 +2,36 @@
 
 #include <boost/asio.hpp>
 
-constexpr unsigned SINGLE_BIT_MASK = 1U;
-constexpr unsigned OPCODE_MASK = 0xFU;
-constexpr unsigned RCODE_MASK = 0xFU;
-
 namespace tuposoft::asio::dns {
-    auto header_flags_to_short(const dns_header &header) -> std::uint16_t {
-        return header.rd << RD_POSITION | header.tc << TC_POSITION | header.aa << AA_POSITION |
-               header.opcode << OPCODE_POSITION | header.qr << QR_POSITION | header.rcode << RCODE_POSITION |
-               header.cd << CD_POSITION | header.ad << AD_POSITION | header.z << Z_POSITION | header.ra << RA_POSITION;
-    }
+    using enum flag_positions;
+
+    namespace {
+        constexpr unsigned SINGLE_BIT_MASK = 1U;
+        constexpr unsigned OPCODE_MASK = 0xFU;
+        constexpr unsigned RCODE_MASK = 0xFU;
+
+        constexpr auto operator<<(const unsigned value, const flag_positions position) -> unsigned {
+            return value << std::to_underlying(position);
+        }
+
+        constexpr auto operator>>(const unsigned value, const flag_positions position) -> unsigned {
+            return value >> std::to_underlying(position);
+        }
+
+        auto header_flags_to_short(const dns_header &header) -> std::uint16_t {
+            return header.rd << RD_POSITION | header.tc << TC_POSITION | header.aa << AA_POSITION |
+                   header.opcode << OPCODE_POSITION | header.qr << QR_POSITION | header.rcode << RCODE_POSITION |
+                   header.cd << CD_POSITION | header.ad << AD_POSITION | header.z << Z_POSITION |
+                   header.ra << RA_POSITION;
+        }
+    } // namespace
 
     auto dns_header_to_tuple(const dns_header &header) {
-        return std::make_tuple(header.id, header_flags_to_short(header), header.qdcount, header.ancount, header.nscount,
+        return std::make_tuple(header.id,
+                               header_flags_to_short(header),
+                               header.qdcount,
+                               header.ancount,
+                               header.nscount,
                                header.arcount);
     }
 
@@ -56,5 +73,26 @@ namespace tuposoft::asio::dns {
         write_big_endian(output, header.arcount);
 
         return output;
+    }
+
+    auto tag_invoke(boost::json::value_from_tag /*unused*/, boost::json::value &value, const dns_header &header)
+            -> void {
+        value = {
+                {"id", header.id},
+                {"rd", header.rd},
+                {"tc", header.tc},
+                {"aa", header.aa},
+                {"opcode", header.opcode},
+                {"qr", header.qr},
+                {"rcode", header.rcode},
+                {"cd", header.cd},
+                {"ad", header.ad},
+                {"z", header.z},
+                {"ra", header.ra},
+                {"qdcount", header.qdcount},
+                {"ancount", header.ancount},
+                {"nscount", header.nscount},
+                {"arcount", header.arcount},
+        };
     }
 } // namespace tuposoft::asio::dns

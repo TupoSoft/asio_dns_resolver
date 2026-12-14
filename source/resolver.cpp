@@ -84,7 +84,7 @@ auto resolver::exchange_with_retries(const dns_query query) const -> asio::await
         }
     }
 
-    throw std::runtime_error(fmt::format("Timeout while waiting for UDP response"));
+    throw std::runtime_error("Timeout while waiting for UDP response");
 }
 
 auto resolver::reverse_qname(const std::string &name) -> std::string {
