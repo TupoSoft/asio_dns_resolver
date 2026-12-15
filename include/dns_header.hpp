@@ -35,7 +35,7 @@ namespace tuposoft::asio::dns {
 
     auto operator<<(std::ostream &output, const dns_header &header) -> decltype(output);
 
-    auto tag_invoke(boost::json::value_from_tag, boost::json::value &, const dns_header &) -> void;
+    auto tag_invoke(boost::json::value_from_tag, boost::json::value &value, const dns_header &header) -> void;
 
     enum class flag_positions : std::uint8_t {
         RD_POSITION = 8U,

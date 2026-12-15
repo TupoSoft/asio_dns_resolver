@@ -23,5 +23,5 @@ namespace tuposoft::asio::dns {
     // Overload >> operator to read data from stream
     auto operator>>(std::istream &input, dns_question &question) -> decltype(input);
 
-    auto tag_invoke(boost::json::value_from_tag, boost::json::value &, const dns_question &) -> void;
+    auto tag_invoke(boost::json::value_from_tag, boost::json::value &value, const dns_question &question) -> void;
 } // namespace tuposoft::asio::dns
