@@ -3,8 +3,8 @@
 #include "qclass.hpp"
 #include "qtype.hpp"
 
+#include <boost/json.hpp>
 #include <string>
-#include <iostream>
 
 namespace tuposoft::asio::dns {
     struct dns_question {
@@ -22,4 +22,6 @@ namespace tuposoft::asio::dns {
 
     // Overload >> operator to read data from stream
     auto operator>>(std::istream &input, dns_question &question) -> decltype(input);
-} // namespace tuposoft
+
+    auto tag_invoke(boost::json::value_from_tag, boost::json::value &value, const dns_question &question) -> void;
+} // namespace tuposoft::asio::dns

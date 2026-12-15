@@ -3,7 +3,7 @@
 #include "common.hpp"
 
 namespace tuposoft::asio::dns {
-    enum struct qtype : std::uint16_t { // NOLINT(*-enum-size)
+    enum class qtype : std::uint16_t { // NOLINT(*-enum-size)
         RESERVED = 0, // Reserved
         A = 1, // IPv4 address record
         NS = 2, // Delegates a DNS zone to use the given authoritative name servers
@@ -20,4 +20,4 @@ namespace tuposoft::asio::dns {
         NSEC = 47, // Next-secure record
         DNSKEY = 48, // DNSSEC public key
     };
-} // namespace tuposoft
+} // namespace tuposoft::asio::dns

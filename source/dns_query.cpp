@@ -18,4 +18,13 @@ namespace tuposoft::asio::dns {
         input >> request.question;
         return input;
     }
-} // namespace tuposoft
+
+    auto tag_invoke(json::value_from_tag /*unused*/, json::value &value, const dns_query &query) -> void {
+        const auto &[header, question] = query;
+
+        value = {
+                {"header", json::value_from(header)},
+                {"question", json::value_from(question)},
+        };
+    }
+} // namespace tuposoft::asio::dns

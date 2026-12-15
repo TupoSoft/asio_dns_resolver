@@ -53,4 +53,6 @@ SpacesInConditionalStatement: false
 SpacesInCStyleCastParentheses: false
 SpacesInParentheses: false
 TabWidth: 4
+PackArguments:
+  BinPack: OnePerLine
 ...

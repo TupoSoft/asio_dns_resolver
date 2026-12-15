@@ -1,6 +1,7 @@
 #include "dns_question.hpp"
 
 #include <boost/asio.hpp>
+#include <utility>
 
 namespace tuposoft::asio::dns {
     auto tie_dns_question(const dns_question &question) {
@@ -16,8 +17,8 @@ namespace tuposoft::asio::dns {
         output.write(std::string{label_format.begin(), label_format.end()}.c_str(),
                      static_cast<std::streamsize>(label_format.size()));
 
-        write_big_endian(output, static_cast<std::uint16_t>(question.type));
-        write_big_endian(output, static_cast<std::uint16_t>(question.cls));
+        write_big_endian(output, std::to_underlying(question.type));
+        write_big_endian(output, std::to_underlying(question.cls));
 
         return output;
     }
@@ -29,4 +30,15 @@ namespace tuposoft::asio::dns {
 
         return input;
     }
-} // namespace tuposoft
+
+    auto tag_invoke(boost::json::value_from_tag /*unused*/, boost::json::value &value, const dns_question &question)
+            -> void {
+        const auto &[qname, type, cls] = question;
+
+        value = {
+                {"qname", qname},
+                {"type", std::to_underlying(type)},
+                {"cls", std::to_underlying(cls)},
+        };
+    }
+} // namespace tuposoft::asio::dns
