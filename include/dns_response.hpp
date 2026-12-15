@@ -14,5 +14,5 @@ namespace tuposoft::asio::dns {
 
     auto operator>>(std::istream &input, dns_response &response) -> decltype(input);
 
-    auto tag_invoke(json::value_from_tag, json::value &, const dns_response &) -> void;
+    auto tag_invoke(json::value_from_tag, json::value &value, const dns_response &response) -> void;
 } // namespace tuposoft::asio::dns
