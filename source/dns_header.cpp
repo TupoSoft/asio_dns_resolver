@@ -20,9 +20,9 @@ namespace tuposoft::asio::dns {
 
         auto header_flags_to_short(const dns_header &header) -> std::uint16_t {
             return header.rd << RD_POSITION | header.tc << TC_POSITION | header.aa << AA_POSITION |
-                   header.opcode << OPCODE_POSITION | header.qr << QR_POSITION | header.rcode << RCODE_POSITION |
-                   header.cd << CD_POSITION | header.ad << AD_POSITION | header.z << Z_POSITION |
-                   header.ra << RA_POSITION;
+                   header.opcode << OPCODE_POSITION | header.qr << QR_POSITION |
+                   std::to_underlying(header.rcode) << RCODE_POSITION | header.cd << CD_POSITION |
+                   header.ad << AD_POSITION | header.z << Z_POSITION | header.ra << RA_POSITION;
         }
     } // namespace
 
@@ -48,7 +48,7 @@ namespace tuposoft::asio::dns {
         header.aa = flags >> AA_POSITION & SINGLE_BIT_MASK;
         header.opcode = flags >> OPCODE_POSITION & OPCODE_MASK;
         header.qr = flags >> QR_POSITION & SINGLE_BIT_MASK;
-        header.rcode = flags & RCODE_MASK;
+        header.rcode = static_cast<response_code>(flags & RCODE_MASK);
         header.cd = flags >> CD_POSITION & SINGLE_BIT_MASK;
         header.ad = flags >> AD_POSITION & SINGLE_BIT_MASK;
         header.z = flags >> Z_POSITION & SINGLE_BIT_MASK;
@@ -84,7 +84,7 @@ namespace tuposoft::asio::dns {
                 {"aa", header.aa},
                 {"opcode", header.opcode},
                 {"qr", header.qr},
-                {"rcode", header.rcode},
+                {"rcode", std::to_underlying(header.rcode)},
                 {"cd", header.cd},
                 {"ad", header.ad},
                 {"z", header.z},

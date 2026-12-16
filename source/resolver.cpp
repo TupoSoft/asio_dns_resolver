@@ -1,7 +1,8 @@
 #include "resolver.hpp"
-#include "udp_dns_transport.hpp"
 
 #include <random>
+
+#include "udp_dns_transport.hpp"
 
 using namespace tuposoft::asio::dns;
 
@@ -10,7 +11,7 @@ auto resolver::connect(const std::string server) const -> asio::awaitable<void> 
     co_await transport_->connect({asio::ip::address::from_string(server), DNS_PORT});
 }
 
-auto resolver::query(const query_params params) const -> asio::awaitable<std::vector<dns_answer>> {
+auto resolver::query(const query_params params) const -> asio::awaitable<dns_response> {
     const auto &[name, type] = params;
     const auto query = create_query(params);
     co_return co_await exchange_with_retries(query);
@@ -52,7 +53,7 @@ auto resolver::create_query(const query_params &params) -> dns_query {
         throw std::invalid_argument{"Unsupported DNS record type"};
     }
 
-    return {
+    return dns_query{
             .header =
                     {
                             .id = 0x00,
@@ -68,15 +69,13 @@ auto resolver::create_query(const query_params &params) -> dns_query {
     };
 }
 
-auto resolver::exchange_with_retries(const dns_query query) const -> asio::awaitable<std::vector<dns_answer>> {
+auto resolver::exchange_with_retries(const dns_query query) const -> asio::awaitable<dns_response> {
     auto curr_retry_count = 0;
 
     while (curr_retry_count++ < max_retry_count) {
         try {
-            const auto response = co_await transport_->query(
+            co_return co_await transport_->query(
                     query, std::chrono::duration_cast<std::chrono::milliseconds>(timeout_seconds));
-
-            co_return response.answers;
         } catch (const boost::system::system_error &error) {
             if (error.code() != asio::error::timed_out || curr_retry_count == max_retry_count) {
                 throw;
