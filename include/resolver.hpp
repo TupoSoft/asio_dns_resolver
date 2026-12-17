@@ -1,17 +1,15 @@
 #pragma once
 
-#include "dns_query.hpp"
-#include "dns_response.hpp"
-#include "qtype.hpp"
-
-#include "dns_transport.hpp"
-
 #include <fmt/format.h>
-
 #include <memory>
 #include <ranges>
 #include <string>
 #include <vector>
+
+#include "dns_query.hpp"
+#include "dns_response.hpp"
+#include "dns_transport.hpp"
+#include "qtype.hpp"
 
 namespace tuposoft::asio::dns {
     namespace asio = boost::asio;
@@ -30,12 +28,12 @@ namespace tuposoft::asio::dns {
 
         auto connect(std::string) const -> asio::awaitable<void>;
 
-        auto query(query_params) const -> asio::awaitable<std::vector<dns_answer>>;
+        auto query(query_params) const -> asio::awaitable<dns_response>;
 
         auto close() const -> asio::awaitable<void>;
 
         template<qtype T>
-        auto query(const std::string domain) -> asio::awaitable<std::vector<dns_answer>> {
+        auto query(const std::string domain) -> asio::awaitable<dns_response> {
             const auto query = create_query<T>(domain);
             co_return co_await exchange_with_retries(query);
         }
@@ -66,7 +64,7 @@ namespace tuposoft::asio::dns {
             };
         }
 
-        auto exchange_with_retries(dns_query) const -> asio::awaitable<std::vector<dns_answer>>;
+        auto exchange_with_retries(dns_query) const -> asio::awaitable<dns_response>;
 
         static auto reverse_qname(const std::string &name) -> std::string;
 

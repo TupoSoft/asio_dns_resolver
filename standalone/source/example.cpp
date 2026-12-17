@@ -1,11 +1,9 @@
-#include "resolver.hpp"
-
-#include "boost/beast.hpp"
-
 #include <sstream>
 
+#include "boost/beast.hpp"
 #include "boost/url/parse.hpp"
 #include "boost/url/url.hpp"
+#include "resolver.hpp"
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -59,9 +57,10 @@ namespace {
             co_return json_response(request, http::status::bad_request, {"message", "Name and type must be nonempty"});
         }
 
-        auto const answers = co_await resolver->query({.name = std::move(domain.value), .type = std::move(type.value)});
+        auto const dns_response =
+                co_await resolver->query({.name = std::move(domain.value), .type = std::move(type.value)});
 
-        co_return json_response(request, http::status::ok, json::value_from(answers));
+        co_return json_response(request, http::status::ok, json::value_from(dns_response));
     }
 
     auto handle_session(asio::ip::tcp::socket socket, const std::shared_ptr<dns::resolver> resolver)

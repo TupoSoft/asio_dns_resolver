@@ -1,11 +1,20 @@
 #pragma once
 
-#include "common.hpp"
-
 #include <boost/json.hpp>
 #include <iostream>
 
+#include "common.hpp"
+
 namespace tuposoft::asio::dns {
+    enum class response_code : std::uint8_t {
+        no_error,
+        format_error,
+        server_failure,
+        name_error,
+        not_implemented,
+        refused,
+    };
+
     struct dns_header {
         std::uint16_t id{}; // Identification
 
@@ -15,7 +24,7 @@ namespace tuposoft::asio::dns {
         std::uint8_t opcode : 4 {}; // Opcode
         std::uint8_t qr : 1 {}; // Query/Response uint8_t
 
-        std::uint8_t rcode : 4 {}; // Response Code
+        response_code rcode : 4 {}; // Response Code
         std::uint8_t cd : 1 {}; // Checking Disabled
         std::uint8_t ad : 1 {}; // Authenticated Data
         std::uint8_t z : 1 {}; // Reserved
